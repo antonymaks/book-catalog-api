@@ -5,138 +5,173 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"strings"
 
 	"book-catalog-api/internal/database"
-	"book-catalog-api/internal/domain"
-	"book-catalog-api/internal/repository/postgres"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 )
 
 const inputFile = "data/prepared/books.csv"
 
-func main() {
-	_ = godotenv.Load()
+type catalogBook struct {
+	title, author, description string
+}
 
+func main() {
+	if err := importCatalog(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func importCatalog(ctx context.Context) error {
+	_ = godotenv.Load()
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		panic("DATABASE_URL is not set")
+		return fmt.Errorf("DATABASE_URL is not set")
 	}
-
-	ctx := context.Background()
-
-	db, err := database.NewPostgresPool(ctx, databaseURL)
-	if err != nil {
-		panic(err)
-	}
-	defer db.Close()
-
-	authorRepository := postgres.NewAuthorRepository(db)
-	bookRepository := postgres.NewBookRepository(db)
 
 	file, err := os.Open(inputFile)
 	if err != nil {
-		panic(fmt.Errorf("failed to open csv: %w", err))
+		return err
 	}
 	defer file.Close()
 
+	books, err := readBooks(file)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", inputFile, err)
+	}
+
+	db, err := database.NewPostgresPool(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	// Keep the initial check and the import atomic with respect to other catalog writers.
+	if _, err := tx.Exec(ctx, "LOCK TABLE authors, books IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		return err
+	}
+
+	var authorCount int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM authors").Scan(&authorCount); err != nil {
+		return err
+	}
+	// The foreign key on books.author_id guarantees that no books exist without authors.
+	if authorCount > 0 {
+		if err := verifyCatalog(ctx, tx, books, authorCount); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		fmt.Println("Каталог уже загружен.")
+		return nil
+	}
+
+	ids := make(map[string]int64)
+	for _, book := range books {
+		id, ok := ids[book.author]
+		if !ok {
+			err := tx.QueryRow(ctx, "INSERT INTO authors (name) VALUES ($1) RETURNING id", book.author).Scan(&id)
+			if err != nil {
+				return fmt.Errorf("insert author %q: %w", book.author, err)
+			}
+			ids[book.author] = id
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO books (author_id, title, description) VALUES ($1, $2, $3)",
+			id, book.title, book.description)
+		if err != nil {
+			return fmt.Errorf("insert book %q: %w", book.title, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	fmt.Printf("Import completed: %d books\n", len(books))
+	return nil
+}
+
+func readBooks(file io.Reader) ([]catalogBook, error) {
 	reader := csv.NewReader(file)
-
-	// пропускаем заголовок
-	_, err = reader.Read()
-	if err != nil {
-		panic(fmt.Errorf("failed to read header: %w", err))
+	if _, err := reader.Read(); err != nil { // header
+		return nil, err
 	}
 
-	authors, err := authorRepository.GetAll(ctx)
-	if err != nil {
-		panic(err)
-	}
-
-	authorIDs := make(map[string]int64)
-
-	for _, author := range authors {
-		authorIDs[strings.ToLower(author.Name)] = author.ID
-	}
-
-	imported := 0
-
+	var books []catalogBook
+	authorNames := make(map[string]string)
 	for {
 		record, err := reader.Read()
-
 		if err == io.EOF {
-			break
+			return books, nil
 		}
-
 		if err != nil {
-			panic(fmt.Errorf("failed to read csv row: %w", err))
+			return nil, err
 		}
-
 		if len(record) < 3 {
 			continue
 		}
-
-		title := strings.TrimSpace(record[0])
-		authorName := strings.TrimSpace(record[1])
-		description := strings.TrimSpace(record[2])
-
-		if title == "" || authorName == "" {
+		title, author := strings.TrimSpace(record[0]), strings.TrimSpace(record[1])
+		if title == "" || author == "" {
 			continue
 		}
-
-		authorKey := strings.ToLower(authorName)
-
-		authorID, exists := authorIDs[authorKey]
-
-		if !exists {
-			author, err := authorRepository.Create(
-				ctx,
-				domain.CreateAuthorRequest{
-					Name: authorName,
-				},
-			)
-
-			if err != nil {
-				panic(fmt.Errorf(
-					"failed to create author %q: %w",
-					authorName,
-					err,
-				))
-			}
-
-			authorID = author.ID
-			authorIDs[authorKey] = authorID
-
-			fmt.Printf("created author: %s\n", authorName)
+		// Preserve the first spelling, as in the original case-insensitive author import.
+		key := strings.ToLower(author)
+		if _, ok := authorNames[key]; !ok {
+			authorNames[key] = author
 		}
+		books = append(books, catalogBook{title, authorNames[key], strings.TrimSpace(record[2])})
+	}
+}
 
-		_, err = bookRepository.Create(
-			ctx,
-			domain.CreateBookRequest{
-				AuthorID:    authorID,
-				Title:       title,
-				Description: description,
-			},
-		)
-
-		if err != nil {
-			panic(fmt.Errorf(
-				"failed to create book %q: %w",
-				title,
-				err,
-			))
-		}
-
-		imported++
-
-		fmt.Printf("[%d] imported: %s — %s\n",
-			imported,
-			title,
-			authorName,
-		)
+func verifyCatalog(ctx context.Context, tx pgx.Tx, books []catalogBook, authorCount int) error {
+	authors := make(map[string]bool)
+	remaining := make(map[catalogBook]int)
+	for _, book := range books {
+		authors[book.author] = true
+		remaining[book]++
+	}
+	if authorCount != len(authors) {
+		return fmt.Errorf("каталог отличается от CSV: авторов в БД %d, ожидалось %d", authorCount, len(authors))
 	}
 
-	fmt.Printf("\nImport completed: %d books\n", imported)
+	rows, err := tx.Query(ctx, "SELECT b.title, a.name, b.description FROM books b JOIN authors a ON a.id = b.author_id")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	found := 0
+	for rows.Next() {
+		var book catalogBook
+		var description *string
+		if err := rows.Scan(&book.title, &book.author, &description); err != nil {
+			return err
+		}
+		if description == nil {
+			return fmt.Errorf("каталог отличается от CSV: у книги %q описание NULL", book.title)
+		}
+		book.description = *description
+		if remaining[book] == 0 {
+			return fmt.Errorf("каталог отличается от CSV: лишняя или изменённая запись %q (%s)", book.title, book.author)
+		}
+		remaining[book]--
+		found++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found != len(books) {
+		return fmt.Errorf("каталог отличается от CSV: книг в БД %d, ожидалось %d", found, len(books))
+	}
+	return nil
 }

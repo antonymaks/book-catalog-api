@@ -38,7 +38,7 @@ func (r *AuthorRepository) GetAll(
 			ctx,
 			bson.D{},
 			options.Find().SetSort(
-				bson.D{{"name", 1}},
+				bson.D{{Key: "name", Value: 1}},
 			),
 		)
 
@@ -77,7 +77,7 @@ func (r *AuthorRepository) GetByID(
 		Collection("authors").
 		FindOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 		).
 		Decode(&document)
 
@@ -99,9 +99,9 @@ func (r *AuthorRepository) GetByID(
 		Collection("books").
 		Find(
 			ctx,
-			bson.D{{"author_id", id}},
+			bson.D{{Key: "author_id", Value: id}},
 			options.Find().SetSort(
-				bson.D{{"title", 1}},
+				bson.D{{Key: "title", Value: 1}},
 			),
 		)
 
@@ -137,7 +137,7 @@ func (r *AuthorRepository) Create(
 	input domain.CreateAuthorRequest,
 ) (*domain.Author, error) {
 
-	id, err := r.nextID(ctx)
+	id, err := nextID(ctx, r.db, "authors")
 	if err != nil {
 		return nil, err
 	}
@@ -171,10 +171,10 @@ func (r *AuthorRepository) Update(
 		Collection("authors").
 		UpdateOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 			bson.D{
-				{"$set", bson.D{
-					{"name", input.Name},
+				{Key: "$set", Value: bson.D{
+					{Key: "name", Value: input.Name},
 				}},
 			},
 		)
@@ -205,7 +205,7 @@ func (r *AuthorRepository) Delete(
 		Collection("books").
 		CountDocuments(
 			ctx,
-			bson.D{{"author_id", id}},
+			bson.D{{Key: "author_id", Value: id}},
 		)
 
 	if err != nil {
@@ -220,7 +220,7 @@ func (r *AuthorRepository) Delete(
 		Collection("authors").
 		DeleteOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 		)
 
 	if err != nil {
@@ -232,35 +232,4 @@ func (r *AuthorRepository) Delete(
 	}
 
 	return nil
-}
-
-func (r *AuthorRepository) nextID(
-	ctx context.Context,
-) (int64, error) {
-
-	var document authorDocument
-
-	err := r.db.
-		Collection("authors").
-		FindOne(
-			ctx,
-			bson.D{},
-			options.FindOne().SetSort(
-				bson.D{{"id", -1}},
-			),
-		).
-		Decode(&document)
-
-	if errors.Is(err, mongodriver.ErrNoDocuments) {
-		return 1, nil
-	}
-
-	if err != nil {
-		return 0, fmt.Errorf(
-			"failed to generate author id: %w",
-			err,
-		)
-	}
-
-	return document.ID + 1, nil
 }

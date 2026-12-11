@@ -6,7 +6,7 @@ db.users.updateOne(
         $set: {
             id: 1,
             username: "admin",
-            password_hash: "$2a$10$hr6osSvcRI2t.RrVlL8j2eDckZN6KpzSOjWE1pJ2X7h6r/cN0deuK",
+            password_hash: "$2a$10$/4CHfdiYCHGYiZbRYAih0.cMFYso/NaRLozi4l1txDDI1o1fXx7c6",
             role: "admin"
         }
     },

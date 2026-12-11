@@ -10,7 +10,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	mongodriver "go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type UserRepository struct {
@@ -79,7 +78,7 @@ func (r *UserRepository) GetByID(
 		Collection("users").
 		FindOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 		).
 		Decode(&document)
 
@@ -108,7 +107,7 @@ func (r *UserRepository) GetReadingList(
 		Collection("users").
 		FindOne(
 			ctx,
-			bson.D{{"id", userID}},
+			bson.D{{Key: "id", Value: userID}},
 		).
 		Err()
 
@@ -122,35 +121,35 @@ func (r *UserRepository) GetReadingList(
 
 	pipeline := mongodriver.Pipeline{
 		{
-			{"$match", bson.D{
-				{"user_id", userID},
+			{Key: "$match", Value: bson.D{
+				{Key: "user_id", Value: userID},
 			}},
 		},
 		{
-			{"$lookup", bson.D{
-				{"from", "books"},
-				{"localField", "book_id"},
-				{"foreignField", "id"},
-				{"as", "book"},
+			{Key: "$lookup", Value: bson.D{
+				{Key: "from", Value: "books"},
+				{Key: "localField", Value: "book_id"},
+				{Key: "foreignField", Value: "id"},
+				{Key: "as", Value: "book"},
 			}},
 		},
 		{
-			{"$unwind", "$book"},
+			{Key: "$unwind", Value: "$book"},
 		},
 		{
-			{"$lookup", bson.D{
-				{"from", "authors"},
-				{"localField", "book.author_id"},
-				{"foreignField", "id"},
-				{"as", "author"},
+			{Key: "$lookup", Value: bson.D{
+				{Key: "from", Value: "authors"},
+				{Key: "localField", Value: "book.author_id"},
+				{Key: "foreignField", Value: "id"},
+				{Key: "as", Value: "author"},
 			}},
 		},
 		{
-			{"$unwind", "$author"},
+			{Key: "$unwind", Value: "$author"},
 		},
 		{
-			{"$sort", bson.D{
-				{"book.id", 1},
+			{Key: "$sort", Value: bson.D{
+				{Key: "book.id", Value: 1},
 			}},
 		},
 	}
@@ -215,7 +214,7 @@ func (r *UserRepository) AddToReadingList(
 		Collection("users").
 		FindOne(
 			ctx,
-			bson.D{{"id", userID}},
+			bson.D{{Key: "id", Value: userID}},
 		).
 		Err()
 
@@ -231,7 +230,7 @@ func (r *UserRepository) AddToReadingList(
 		Collection("books").
 		FindOne(
 			ctx,
-			bson.D{{"id", bookID}},
+			bson.D{{Key: "id", Value: bookID}},
 		).
 		Err()
 
@@ -243,43 +242,31 @@ func (r *UserRepository) AddToReadingList(
 		return fmt.Errorf("failed to check book: %w", err)
 	}
 
-	// Проверяем, нет ли уже такой книги в списке.
-	err = r.db.
-		Collection("reading_list").
-		FindOne(
-			ctx,
-			bson.D{
-				{"user_id", userID},
-				{"book_id", bookID},
-			},
-		).
-		Err()
-
-	if err == nil {
-		return apperror.ErrConflict
-	}
-
-	if !errors.Is(err, mongodriver.ErrNoDocuments) {
-		return fmt.Errorf(
-			"failed to check reading list item: %w",
-			err,
-		)
-	}
-
 	document := readingListDocument{
 		UserID: userID,
 		BookID: bookID,
 	}
 
-	_, err = r.db.
+	inserted, err := r.db.
 		Collection("reading_list").
 		InsertOne(ctx, document)
 
+	if mongodriver.IsDuplicateKeyError(err) {
+		return apperror.ErrConflict
+	}
 	if err != nil {
 		return fmt.Errorf("failed to add book to reading list: %w", err)
 	}
 
-	return nil
+	// A deletion may have finished between the book check and the list insert.
+	err = r.db.Collection("books").FindOne(ctx, bson.M{"id": bookID}).Err()
+	if errors.Is(err, mongodriver.ErrNoDocuments) {
+		if _, err := r.db.Collection("reading_list").DeleteOne(ctx, bson.M{"_id": inserted.InsertedID}); err != nil {
+			return err
+		}
+		return apperror.ErrInvalidReference
+	}
+	return err
 }
 
 func (r *UserRepository) RemoveFromReadingList(
@@ -293,8 +280,8 @@ func (r *UserRepository) RemoveFromReadingList(
 		DeleteOne(
 			ctx,
 			bson.D{
-				{"user_id", userID},
-				{"book_id", bookID},
+				{Key: "user_id", Value: userID},
+				{Key: "book_id", Value: bookID},
 			},
 		)
 
@@ -324,7 +311,7 @@ func (r *UserRepository) GetByUsername(
 		FindOne(
 			ctx,
 			bson.D{
-				{"username", username},
+				{Key: "username", Value: username},
 			},
 		).
 		Decode(&document)
@@ -353,7 +340,7 @@ func (r *UserRepository) Create(
 	input domain.CreateUserRequest,
 ) (*domain.User, error) {
 
-	id, err := r.nextUserID(ctx)
+	id, err := nextID(ctx, r.db, "users")
 	if err != nil {
 		return nil, err
 	}
@@ -388,36 +375,4 @@ func (r *UserRepository) Create(
 		Username: document.Username,
 		Role:     document.Role,
 	}, nil
-}
-
-func (r *UserRepository) nextUserID(
-	ctx context.Context,
-) (int64, error) {
-
-	var document userDocument
-
-	err := r.db.
-		Collection("users").
-		FindOne(
-			ctx,
-			bson.D{},
-			options.FindOne().
-				SetSort(
-					bson.D{{"id", -1}},
-				),
-		).
-		Decode(&document)
-
-	if errors.Is(err, mongodriver.ErrNoDocuments) {
-		return 1, nil
-	}
-
-	if err != nil {
-		return 0, fmt.Errorf(
-			"failed to generate user id: %w",
-			err,
-		)
-	}
-
-	return document.ID + 1, nil
 }

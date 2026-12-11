@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"strings"
 
@@ -22,291 +23,190 @@ type mongoAuthor struct {
 }
 
 type mongoBook struct {
-	ID          int64  `bson:"id"`
-	AuthorID    int64  `bson:"author_id"`
-	Title       string `bson:"title"`
-	Description string `bson:"description"`
+	ID          int64   `bson:"id"`
+	AuthorID    int64   `bson:"author_id"`
+	Title       string  `bson:"title"`
+	Description *string `bson:"description"`
 }
 
-type mongoUser struct {
-	ID           int64  `bson:"id"`
-	Username     string `bson:"username"`
-	PasswordHash string `bson:"password_hash"`
-	Role         string `bson:"role"`
-}
-
-type mongoReadingList struct {
-	UserID int64 `bson:"user_id"`
-	BookID int64 `bson:"book_id"`
+type bookEntry struct {
+	title, author, description string
 }
 
 func main() {
+	if err := importMongoCatalog(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func importMongoCatalog(ctx context.Context) error {
 	_ = godotenv.Load()
-
-	mongoURL := os.Getenv("MONGO_URL")
-	databaseName := os.Getenv("MONGO_DATABASE")
-
-	if mongoURL == "" {
-		panic("MONGO_URL is not set")
+	url, database := os.Getenv("MONGO_URL"), os.Getenv("MONGO_DATABASE")
+	if url == "" || database == "" {
+		return fmt.Errorf("MONGO_URL and MONGO_DATABASE must be set")
 	}
-
-	if databaseName == "" {
-		panic("MONGO_DATABASE is not set")
-	}
-
-	ctx := context.Background()
-
-	client, err := mongo.Connect(
-		options.Client().ApplyURI(mongoURL),
-	)
-	if err != nil {
-		panic(fmt.Errorf("failed to connect to MongoDB: %w", err))
-	}
-
-	defer client.Disconnect(ctx)
-
-	if err := client.Ping(ctx, nil); err != nil {
-		panic(fmt.Errorf("failed to ping MongoDB: %w", err))
-	}
-
-	db := client.Database(databaseName)
-
-	authorsCollection := db.Collection("authors")
-	booksCollection := db.Collection("books")
-	usersCollection := db.Collection("users")
-	readingListCollection := db.Collection("reading_list")
 
 	file, err := os.Open(mongoInputFile)
 	if err != nil {
-		panic(fmt.Errorf("failed to open csv: %w", err))
+		return err
 	}
-
 	defer file.Close()
-
-	reader := csv.NewReader(file)
-
-	if _, err := reader.Read(); err != nil {
-		panic(fmt.Errorf("failed to read header: %w", err))
+	entries, err := readMongoCSV(file)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", mongoInputFile, err)
 	}
 
-	// Полностью очищаем данные перед повторным импортом.
-	collections := []*mongo.Collection{
-		readingListCollection,
-		usersCollection,
-		booksCollection,
-		authorsCollection,
+	client, err := mongo.Connect(options.Client().ApplyURI(url))
+	if err != nil {
+		return err
 	}
+	defer client.Disconnect(ctx)
+	db := client.Database(database)
+	authors, books := db.Collection("authors"), db.Collection("books")
 
-	for _, collection := range collections {
-		if _, err := collection.DeleteMany(ctx, bson.M{}); err != nil {
-			panic(fmt.Errorf(
-				"failed to clear collection %s: %w",
-				collection.Name(),
-				err,
-			))
+	authorCount, err := authors.CountDocuments(ctx, bson.D{})
+	if err != nil {
+		return err
+	}
+	bookCount, err := books.CountDocuments(ctx, bson.D{})
+	if err != nil {
+		return err
+	}
+	if authorCount != 0 || bookCount != 0 {
+		if err := verifyMongoCatalog(ctx, authors, books, entries); err != nil {
+			return err
 		}
+		fmt.Println("Каталог уже загружен.")
+		return nil
 	}
 
-	authorIDs := make(map[string]int64)
+	return insertMongoCatalog(ctx, authors, books, entries)
+}
 
-	var authors []interface{}
-	var books []interface{}
-
-	var nextAuthorID int64 = 1
-	var nextBookID int64 = 1
-
+func readMongoCSV(file io.Reader) ([]bookEntry, error) {
+	reader := csv.NewReader(file)
+	if _, err := reader.Read(); err != nil { // header
+		return nil, err
+	}
+	var entries []bookEntry
+	names := make(map[string]string)
 	for {
 		record, err := reader.Read()
-
 		if err == io.EOF {
-			break
+			return entries, nil
 		}
-
 		if err != nil {
-			panic(fmt.Errorf("failed to read csv row: %w", err))
+			return nil, err
 		}
-
 		if len(record) < 3 {
 			continue
 		}
-
-		title := strings.TrimSpace(record[0])
-		authorName := strings.TrimSpace(record[1])
-		description := strings.TrimSpace(record[2])
-
-		if title == "" || authorName == "" {
+		title, author := strings.TrimSpace(record[0]), strings.TrimSpace(record[1])
+		if title == "" || author == "" {
 			continue
 		}
-
-		authorKey := strings.ToLower(authorName)
-
-		authorID, exists := authorIDs[authorKey]
-
-		if !exists {
-			authorID = nextAuthorID
-			nextAuthorID++
-
-			authorIDs[authorKey] = authorID
-
-			authors = append(authors, mongoAuthor{
-				ID:   authorID,
-				Name: authorName,
-			})
+		key := strings.ToLower(author)
+		if _, ok := names[key]; !ok {
+			names[key] = author
 		}
-
-		books = append(books, mongoBook{
-			ID:          nextBookID,
-			AuthorID:    authorID,
-			Title:       title,
-			Description: description,
-		})
-
-		nextBookID++
+		entries = append(entries, bookEntry{title, names[key], strings.TrimSpace(record[2])})
 	}
-
-	if len(authors) > 0 {
-		if _, err := authorsCollection.InsertMany(ctx, authors); err != nil {
-			panic(fmt.Errorf("failed to insert authors: %w", err))
-		}
-	}
-
-	if len(books) > 0 {
-		if _, err := booksCollection.InsertMany(ctx, books); err != nil {
-			panic(fmt.Errorf("failed to insert books: %w", err))
-		}
-	}
-
-	users := []interface{}{
-		mongoUser{
-			ID:           1,
-			Username:     "admin",
-			PasswordHash: "test_hash_admin",
-			Role:         "admin",
-		},
-		mongoUser{
-			ID:           2,
-			Username:     "anton",
-			PasswordHash: "test_hash_anton",
-			Role:         "user",
-		},
-		mongoUser{
-			ID:           3,
-			Username:     "alex",
-			PasswordHash: "test_hash_alex",
-			Role:         "user",
-		},
-	}
-
-	if _, err := usersCollection.InsertMany(ctx, users); err != nil {
-		panic(fmt.Errorf("failed to insert users: %w", err))
-	}
-
-	// Небольшой тестовый список чтения.
-	// Используем существующие ID книг из нового датасета.
-	readingList := []interface{}{
-		mongoReadingList{
-			UserID: 2,
-			BookID: 1,
-		},
-		mongoReadingList{
-			UserID: 2,
-			BookID: 2,
-		},
-		mongoReadingList{
-			UserID: 3,
-			BookID: 3,
-		},
-	}
-
-	if _, err := readingListCollection.InsertMany(ctx, readingList); err != nil {
-		panic(fmt.Errorf(
-			"failed to insert reading list: %w",
-			err,
-		))
-	}
-
-	createIndexes(ctx, db)
-
-	fmt.Println("MongoDB import completed")
-	fmt.Printf("Authors: %d\n", len(authors))
-	fmt.Printf("Books: %d\n", len(books))
-	fmt.Printf("Users: %d\n", len(users))
-	fmt.Printf("Reading list items: %d\n", len(readingList))
 }
 
-func createIndexes(
-	ctx context.Context,
-	db *mongo.Database,
-) {
-	authors := db.Collection("authors")
-	books := db.Collection("books")
-	users := db.Collection("users")
-	readingList := db.Collection("reading_list")
-
-	indexes := []struct {
-		collection *mongo.Collection
-		model      mongo.IndexModel
-	}{
-		{
-			collection: authors,
-			model: mongo.IndexModel{
-				Keys: bson.D{{"id", 1}},
-				Options: options.Index().
-					SetUnique(true),
-			},
-		},
-		{
-			collection: books,
-			model: mongo.IndexModel{
-				Keys: bson.D{{"id", 1}},
-				Options: options.Index().
-					SetUnique(true),
-			},
-		},
-		{
-			collection: books,
-			model: mongo.IndexModel{
-				Keys: bson.D{{"author_id", 1}},
-			},
-		},
-		{
-			collection: users,
-			model: mongo.IndexModel{
-				Keys: bson.D{{"id", 1}},
-				Options: options.Index().
-					SetUnique(true),
-			},
-		},
-		{
-			collection: users,
-			model: mongo.IndexModel{
-				Keys: bson.D{{"username", 1}},
-				Options: options.Index().
-					SetUnique(true),
-			},
-		},
-		{
-			collection: readingList,
-			model: mongo.IndexModel{
-				Keys: bson.D{
-					{"user_id", 1},
-					{"book_id", 1},
-				},
-				Options: options.Index().
-					SetUnique(true),
-			},
-		},
+func verifyMongoCatalog(ctx context.Context, authors, books *mongo.Collection, entries []bookEntry) error {
+	expectedAuthors := make(map[string]bool)
+	remaining := make(map[bookEntry]int)
+	for _, entry := range entries {
+		expectedAuthors[entry.author] = true
+		remaining[entry]++
 	}
 
-	for _, index := range indexes {
-		if _, err := index.collection.Indexes().
-			CreateOne(ctx, index.model); err != nil {
-
-			panic(fmt.Errorf(
-				"failed to create index for %s: %w",
-				index.collection.Name(),
-				err,
-			))
+	cursor, err := authors.Find(ctx, bson.D{})
+	if err != nil {
+		return err
+	}
+	var storedAuthors []mongoAuthor
+	if err := cursor.All(ctx, &storedAuthors); err != nil {
+		return err
+	}
+	if len(storedAuthors) != len(expectedAuthors) {
+		return fmt.Errorf("каталог отличается от CSV: авторов в БД %d, ожидалось %d", len(storedAuthors), len(expectedAuthors))
+	}
+	names := make(map[int64]string)
+	for _, author := range storedAuthors {
+		if !expectedAuthors[author.Name] || names[author.ID] != "" {
+			return fmt.Errorf("каталог отличается от CSV: лишняя или изменённая запись автора %q", author.Name)
 		}
+		names[author.ID] = author.Name
+		delete(expectedAuthors, author.Name)
 	}
+
+	cursor, err = books.Find(ctx, bson.D{})
+	if err != nil {
+		return err
+	}
+	defer cursor.Close(ctx)
+	found := 0
+	for cursor.Next(ctx) {
+		var book mongoBook
+		if err := cursor.Decode(&book); err != nil {
+			return err
+		}
+		name, ok := names[book.AuthorID]
+		if !ok || book.Description == nil {
+			return fmt.Errorf("каталог отличается от CSV: у книги %q отсутствует автор или описание", book.Title)
+		}
+		entry := bookEntry{book.Title, name, *book.Description}
+		if remaining[entry] == 0 {
+			return fmt.Errorf("каталог отличается от CSV: лишняя или изменённая запись %q (%s)", book.Title, name)
+		}
+		remaining[entry]--
+		found++
+	}
+	if err := cursor.Err(); err != nil {
+		return err
+	}
+	if found != len(entries) {
+		return fmt.Errorf("каталог отличается от CSV: книг в БД %d, ожидалось %d", found, len(entries))
+	}
+	return nil
+}
+
+func insertMongoCatalog(ctx context.Context, authors, books *mongo.Collection, entries []bookEntry) error {
+	if len(entries) == 0 {
+		fmt.Println("Пустой каталог соответствует CSV.")
+		return nil
+	}
+	idIndex := mongo.IndexModel{Keys: bson.D{{Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)}
+	if _, err := authors.Indexes().CreateOne(ctx, idIndex); err != nil {
+		return err
+	}
+	if _, err := books.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		idIndex, {Keys: bson.D{{Key: "author_id", Value: 1}}},
+	}); err != nil {
+		return err
+	}
+
+	ids := make(map[string]int64)
+	var authorDocs []mongoAuthor
+	bookDocs := make([]mongoBook, 0, len(entries))
+	for i, entry := range entries {
+		id, ok := ids[entry.author]
+		if !ok {
+			id = int64(len(authorDocs) + 1)
+			ids[entry.author] = id
+			authorDocs = append(authorDocs, mongoAuthor{ID: id, Name: entry.author})
+		}
+		bookDocs = append(bookDocs, mongoBook{
+			ID: int64(i + 1), AuthorID: id, Title: entry.title, Description: &entry.description,
+		})
+	}
+	if _, err := authors.InsertMany(ctx, authorDocs); err != nil {
+		return fmt.Errorf("insert authors: %w", err)
+	}
+	if _, err := books.InsertMany(ctx, bookDocs); err != nil {
+		return fmt.Errorf("insert books: %w", err)
+	}
+	fmt.Printf("MongoDB import completed: %d authors, %d books\n", len(authorDocs), len(bookDocs))
+	return nil
 }

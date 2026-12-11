@@ -1,0 +1,23 @@
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  mongodb:
+    container_name: !reset null
+    ports: !reset []
+  import-postgres:
+    container_name: !reset null
+    volumes: !override
+      - .:/app:ro
+  import-mongo:
+    container_name: !reset null
+    volumes: !override
+      - .:/app:ro
+  app-postgres:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1::8080"
+  app-mongo:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1::8080"

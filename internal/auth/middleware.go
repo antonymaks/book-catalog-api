@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -210,4 +211,20 @@ func (s *Service) RequireRole(
 			},
 		),
 	)
+}
+
+// RequireOwner protects routes whose path identifies the owner of a reading list.
+func (s *Service) RequireOwner(next http.HandlerFunc) http.Handler {
+	return s.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "invalid user id", http.StatusBadRequest)
+			return
+		}
+		if owner, ok := UserIDFromContext(r.Context()); !ok || owner != id {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}))
 }

@@ -5,7 +5,7 @@ INSERT INTO users (
 )
 VALUES (
     'admin',
-    '$2a$10$hr6osSvcRI2t.RrVlL8j2eDckZN6KpzSOjWE1pJ2X7h6r/cN0deuK',
+    '$2a$10$/4CHfdiYCHGYiZbRYAih0.cMFYso/NaRLozi4l1txDDI1o1fXx7c6',
     'admin'
 )
 ON CONFLICT (username) DO UPDATE

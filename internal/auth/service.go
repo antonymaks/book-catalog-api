@@ -16,6 +16,7 @@ import (
 )
 
 type Service struct {
+	audience  string
 	users     repository.UserRepository
 	jwtSecret []byte
 }
@@ -46,10 +47,12 @@ type Claims struct {
 func NewService(
 	users repository.UserRepository,
 	jwtSecret string,
+	audience string,
 ) *Service {
 	return &Service{
 		users:     users,
 		jwtSecret: []byte(jwtSecret),
+		audience:  audience,
 	}
 }
 
@@ -159,14 +162,10 @@ func (s *Service) ParseToken(
 		&Claims{},
 		func(token *jwt.Token) (interface{}, error) {
 
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf(
-					"unexpected signing method",
-				)
-			}
-
 			return s.jwtSecret, nil
 		},
+		jwt.WithAudience(s.audience),
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 	)
 
 	if err != nil {
@@ -194,6 +193,7 @@ func (s *Service) generateToken(
 		Role:     user.Role,
 
 		RegisteredClaims: jwt.RegisteredClaims{
+			Audience: jwt.ClaimStrings{s.audience},
 			IssuedAt: jwt.NewNumericDate(now),
 
 			ExpiresAt: jwt.NewNumericDate(

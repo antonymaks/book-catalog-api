@@ -10,7 +10,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	mongodriver "go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type BookRepository struct {
@@ -47,15 +46,15 @@ func (r *BookRepository) GetAll(
 
 	pipeline := mongodriver.Pipeline{
 		{
-			{"$lookup", bson.D{
-				{"from", "authors"},
-				{"localField", "author_id"},
-				{"foreignField", "id"},
-				{"as", "author"},
+			{Key: "$lookup", Value: bson.D{
+				{Key: "from", Value: "authors"},
+				{Key: "localField", Value: "author_id"},
+				{Key: "foreignField", Value: "id"},
+				{Key: "as", Value: "author"},
 			}},
 		},
 		{
-			{"$unwind", "$author"},
+			{Key: "$unwind", Value: "$author"},
 		},
 	}
 
@@ -71,8 +70,8 @@ func (r *BookRepository) GetAll(
 			bson.E{
 				Key: "$or",
 				Value: bson.A{
-					bson.D{{"title", regex}},
-					bson.D{{"description", regex}},
+					bson.D{{Key: "title", Value: regex}},
+					bson.D{{Key: "description", Value: regex}},
 				},
 			},
 		)
@@ -102,7 +101,7 @@ func (r *BookRepository) GetAll(
 	if len(match) > 0 {
 		pipeline = append(
 			pipeline,
-			bson.D{{"$match", match}},
+			bson.D{{Key: "$match", Value: match}},
 		)
 	}
 
@@ -126,8 +125,8 @@ func (r *BookRepository) GetAll(
 	pipeline = append(
 		pipeline,
 		bson.D{
-			{"$sort", bson.D{
-				{sortField, sortOrder},
+			{Key: "$sort", Value: bson.D{
+				{Key: sortField, Value: sortOrder},
 			}},
 		},
 	)
@@ -135,14 +134,14 @@ func (r *BookRepository) GetAll(
 	if filter.Offset > 0 {
 		pipeline = append(
 			pipeline,
-			bson.D{{"$skip", int64(filter.Offset)}},
+			bson.D{{Key: "$skip", Value: int64(filter.Offset)}},
 		)
 	}
 
 	if filter.Limit > 0 {
 		pipeline = append(
 			pipeline,
-			bson.D{{"$limit", int64(filter.Limit)}},
+			bson.D{{Key: "$limit", Value: int64(filter.Limit)}},
 		)
 	}
 
@@ -186,20 +185,20 @@ func (r *BookRepository) GetByID(
 
 	pipeline := mongodriver.Pipeline{
 		{
-			{"$match", bson.D{
-				{"id", id},
+			{Key: "$match", Value: bson.D{
+				{Key: "id", Value: id},
 			}},
 		},
 		{
-			{"$lookup", bson.D{
-				{"from", "authors"},
-				{"localField", "author_id"},
-				{"foreignField", "id"},
-				{"as", "author"},
+			{Key: "$lookup", Value: bson.D{
+				{Key: "from", Value: "authors"},
+				{Key: "localField", Value: "author_id"},
+				{Key: "foreignField", Value: "id"},
+				{Key: "as", Value: "author"},
 			}},
 		},
 		{
-			{"$unwind", "$author"},
+			{Key: "$unwind", Value: "$author"},
 		},
 	}
 
@@ -249,7 +248,7 @@ func (r *BookRepository) Create(
 
 	err := authors.FindOne(
 		ctx,
-		bson.D{{"id", input.AuthorID}},
+		bson.D{{Key: "id", Value: input.AuthorID}},
 	).Err()
 
 	if errors.Is(err, mongodriver.ErrNoDocuments) {
@@ -260,7 +259,7 @@ func (r *BookRepository) Create(
 		return nil, fmt.Errorf("failed to check author: %w", err)
 	}
 
-	id, err := r.nextID(ctx)
+	id, err := nextID(ctx, r.db, "books")
 
 	if err != nil {
 		return nil, err
@@ -294,7 +293,7 @@ func (r *BookRepository) Update(
 
 	err := authors.FindOne(
 		ctx,
-		bson.D{{"id", input.AuthorID}},
+		bson.D{{Key: "id", Value: input.AuthorID}},
 	).Err()
 
 	if errors.Is(err, mongodriver.ErrNoDocuments) {
@@ -306,10 +305,10 @@ func (r *BookRepository) Update(
 	}
 
 	update := bson.D{
-		{"$set", bson.D{
-			{"author_id", input.AuthorID},
-			{"title", input.Title},
-			{"description", input.Description},
+		{Key: "$set", Value: bson.D{
+			{Key: "author_id", Value: input.AuthorID},
+			{Key: "title", Value: input.Title},
+			{Key: "description", Value: input.Description},
 		}},
 	}
 
@@ -317,7 +316,7 @@ func (r *BookRepository) Update(
 		Collection("books").
 		UpdateOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 			update,
 		)
 
@@ -341,11 +340,16 @@ func (r *BookRepository) Delete(
 		Collection("books").
 		DeleteOne(
 			ctx,
-			bson.D{{"id", id}},
+			bson.D{{Key: "id", Value: id}},
 		)
 
 	if err != nil {
 		return fmt.Errorf("failed to delete book: %w", err)
+	}
+
+	// Also complete a previous deletion if its list cleanup was interrupted.
+	if _, err := r.db.Collection("reading_list").DeleteMany(ctx, bson.M{"book_id": id}); err != nil {
+		return fmt.Errorf("remove deleted book from reading lists: %w", err)
 	}
 
 	if result.DeletedCount == 0 {
@@ -353,35 +357,4 @@ func (r *BookRepository) Delete(
 	}
 
 	return nil
-}
-
-func (r *BookRepository) nextID(
-	ctx context.Context,
-) (int64, error) {
-
-	var document bookDocument
-
-	err := r.db.
-		Collection("books").
-		FindOne(
-			ctx,
-			bson.D{},
-			options.FindOne().SetSort(
-				bson.D{{"id", -1}},
-			),
-		).
-		Decode(&document)
-
-	if errors.Is(err, mongodriver.ErrNoDocuments) {
-		return 1, nil
-	}
-
-	if err != nil {
-		return 0, fmt.Errorf(
-			"failed to generate book id: %w",
-			err,
-		)
-	}
-
-	return document.ID + 1, nil
 }

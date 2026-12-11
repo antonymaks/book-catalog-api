@@ -90,6 +90,9 @@ func main() {
 		defer client.Disconnect(ctx)
 
 		db := client.Database(databaseName)
+		if err := mongorepo.InitializeCounters(ctx, db); err != nil {
+			log.Fatal(err)
+		}
 
 		bookRepository = mongorepo.NewBookRepository(db)
 		authorRepository = mongorepo.NewAuthorRepository(db)
@@ -113,6 +116,7 @@ func main() {
 	authService := auth.NewService(
 		userRepository,
 		jwtSecret,
+		dbDriver,
 	)
 
 	authHandler := rest.NewAuthHandler(
@@ -252,19 +256,19 @@ func main() {
 	)
 
 	// Reading list
-	mux.HandleFunc(
+	mux.Handle(
 		"GET /users/{id}/reading-list",
-		userHandler.GetReadingList,
+		authService.RequireOwner(userHandler.GetReadingList),
 	)
 
-	mux.HandleFunc(
+	mux.Handle(
 		"POST /users/{id}/reading-list",
-		userHandler.AddToReadingList,
+		authService.RequireOwner(userHandler.AddToReadingList),
 	)
 
-	mux.HandleFunc(
+	mux.Handle(
 		"DELETE /users/{id}/reading-list/{book_id}",
-		userHandler.RemoveFromReadingList,
+		authService.RequireOwner(userHandler.RemoveFromReadingList),
 	)
 
 	// GraphQL
@@ -361,7 +365,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set(
 			"Access-Control-Allow-Headers",
-			"Content-Type",
+			"Content-Type, Authorization",
 		)
 		w.Header().Set(
 			"Access-Control-Allow-Methods",

@@ -15,42 +15,41 @@ func toGraphQLBook(book domain.Book) *model.Book {
 		Title:       book.Title,
 		Description: &description,
 		Author: &model.Author{
-			ID:    strconv.FormatInt(book.Author.ID, 10),
-			Name:  book.Author.Name,
-			Books: []*model.Book{},
+			ID:   strconv.FormatInt(book.Author.ID, 10),
+			Name: book.Author.Name,
 		},
 	}
 }
 
 func toGraphQLAuthor(author domain.Author) *model.Author {
 	return &model.Author{
-		ID:    strconv.FormatInt(author.ID, 10),
-		Name:  author.Name,
-		Books: []*model.Book{},
+		ID:   strconv.FormatInt(author.ID, 10),
+		Name: author.Name,
 	}
 }
 
 func toGraphQLAuthorWithBooks(
 	author domain.AuthorWithBooks,
 ) *model.Author {
-	books := make([]*model.Book, 0, len(author.Books))
-
-	for _, book := range author.Books {
-		books = append(books, toGraphQLBook(book))
-	}
-
 	return &model.Author{
 		ID:    strconv.FormatInt(author.ID, 10),
 		Name:  author.Name,
-		Books: books,
+		Books: toGraphQLBooks(author.Books),
 	}
 }
 
 func toGraphQLUser(user domain.User) *model.User {
 	return &model.User{
-		ID:          strconv.FormatInt(user.ID, 10),
-		Username:    user.Username,
-		Role:        user.Role,
-		ReadingList: []*model.Book{},
+		ID:       strconv.FormatInt(user.ID, 10),
+		Username: user.Username,
+		Role:     user.Role,
 	}
+}
+
+func toGraphQLBooks(books []domain.Book) []*model.Book {
+	result := make([]*model.Book, 0, len(books))
+	for _, book := range books {
+		result = append(result, toGraphQLBook(book))
+	}
+	return result
 }
