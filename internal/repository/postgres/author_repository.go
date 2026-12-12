@@ -77,7 +77,7 @@ func (r *AuthorRepository) GetByID(
 	}
 
 	booksQuery := `
-		SELECT id, title, description
+		SELECT id, title, description, publisher_id
 		FROM books
 		WHERE author_id = $1
 		ORDER BY title
@@ -98,6 +98,7 @@ func (r *AuthorRepository) GetByID(
 			&book.ID,
 			&book.Title,
 			&book.Description,
+			&book.PublisherID,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan book: %w", err)

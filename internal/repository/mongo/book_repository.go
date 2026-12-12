@@ -17,6 +17,7 @@ type BookRepository struct {
 }
 
 type bookDocument struct {
+	PublisherID *int64 `bson:"publisher_id,omitempty"`
 	ID          int64  `bson:"id"`
 	AuthorID    int64  `bson:"author_id"`
 	Title       string `bson:"title"`
@@ -24,6 +25,7 @@ type bookDocument struct {
 }
 
 type bookWithAuthorDocument struct {
+	PublisherID *int64 `bson:"publisher_id,omitempty"`
 	ID          int64  `bson:"id"`
 	Title       string `bson:"title"`
 	Description string `bson:"description"`
@@ -166,6 +168,7 @@ func (r *BookRepository) GetAll(
 	for _, document := range documents {
 		books = append(books, domain.Book{
 			ID:          document.ID,
+			PublisherID: document.PublisherID,
 			Title:       document.Title,
 			Description: document.Description,
 			Author: domain.Author{
@@ -228,6 +231,7 @@ func (r *BookRepository) GetByID(
 
 	book := &domain.Book{
 		ID:          document.ID,
+		PublisherID: document.PublisherID,
 		Title:       document.Title,
 		Description: document.Description,
 		Author: domain.Author{

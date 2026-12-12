@@ -165,11 +165,7 @@ func (r *UserRepository) GetReadingList(
 	defer cursor.Close(ctx)
 
 	type readingListResult struct {
-		Book struct {
-			ID          int64  `bson:"id"`
-			Title       string `bson:"title"`
-			Description string `bson:"description"`
-		} `bson:"book"`
+		Book bookDocument `bson:"book"`
 
 		Author struct {
 			ID   int64  `bson:"id"`
@@ -188,6 +184,7 @@ func (r *UserRepository) GetReadingList(
 	for _, document := range documents {
 		books = append(books, domain.Book{
 			ID:          document.Book.ID,
+			PublisherID: document.Book.PublisherID,
 			Title:       document.Book.Title,
 			Description: document.Book.Description,
 			Author: domain.Author{

@@ -58,6 +58,28 @@ docker compose up --build
 
 При первом запуске Docker создаст PostgreSQL и MongoDB, загрузит тестовые данные и запустит два экземпляра приложения.
 
+На новом томе PostgreSQL схема издательств создаётся автоматически. Для тома
+от предыдущей версии один раз примените миграцию перед запуском обновлённого приложения:
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U book_user -d book_catalog < migrations/003_publishers.sql
+```
+
+На новом томе MongoDB коллекция `publishers` и индексы создаются автоматически.
+Для существующего тома примените тот же скрипт перед запуском обновлённого приложения:
+
+```bash
+docker compose up -d --wait mongodb
+docker compose exec -T mongodb mongosh --quiet --username book_user --password book_password --authenticationDatabase admin --file /dev/stdin < docker/mongo-publishers.js
+```
+
+Отсутствующее поле `publisher_id` означает, что издательство книги пока неизвестно.
+В конфигурации Compose один процесс приложения пишет в MongoDB. При работе через его
+репозитории присвоение ссылки и удаление издательства согласованы между собой:
+связанное издательство можно удалить только после снятия всех ссылок.
+Прямые записи через `mongosh` обходят эту проверку связей.
+
 После запуска доступны:
 
 ```text

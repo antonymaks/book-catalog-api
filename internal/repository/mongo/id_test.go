@@ -26,6 +26,7 @@ func TestCounterCommandsForExistingCatalog(t *testing.T) {
 		cursor("authors"), ok,
 		cursor("books", bson.M{"id": 100}), cursor("reading_list", bson.M{"book_id": 150}), ok,
 		cursor("users", bson.M{"id": 3}), ok,
+		cursor("publishers", bson.M{"id": 7}), ok,
 		bson.D{{Key: "ok", Value: 1}, {Key: "value", Value: bson.M{"value": int64(151)}}},
 	)
 	floors := map[string]int64{}
@@ -56,7 +57,7 @@ func TestCounterCommandsForExistingCatalog(t *testing.T) {
 	if err := InitializeCounters(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(floors, map[string]int64{"authors": 0, "books": 150, "users": 3}) {
+	if !reflect.DeepEqual(floors, map[string]int64{"authors": 0, "books": 150, "users": 3, "publishers": 7}) {
 		t.Fatal(floors)
 	}
 	id, err := nextID(ctx, db, "books")

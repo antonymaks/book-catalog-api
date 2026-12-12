@@ -88,6 +88,7 @@ func (r *UserRepository) GetReadingList(
 			b.id,
 			b.title,
 			b.description,
+			b.publisher_id,
 			a.id,
 			a.name
 		FROM reading_list rl
@@ -112,6 +113,7 @@ func (r *UserRepository) GetReadingList(
 			&book.ID,
 			&book.Title,
 			&book.Description,
+			&book.PublisherID,
 			&book.Author.ID,
 			&book.Author.Name,
 		)

@@ -32,6 +32,7 @@ func (r *BookRepository) GetAll(
 			b.id,
 			b.title,
 			b.description,
+			b.publisher_id,
 			a.id,
 			a.name
 		FROM books b
@@ -118,6 +119,7 @@ func (r *BookRepository) GetAll(
 			&book.ID,
 			&book.Title,
 			&book.Description,
+			&book.PublisherID,
 			&book.Author.ID,
 			&book.Author.Name,
 		)
@@ -144,6 +146,7 @@ func (r *BookRepository) GetByID(
 			b.id,
 			b.title,
 			b.description,
+			b.publisher_id,
 			a.id,
 			a.name
 		FROM books b
@@ -157,6 +160,7 @@ func (r *BookRepository) GetByID(
 		&book.ID,
 		&book.Title,
 		&book.Description,
+		&book.PublisherID,
 		&book.Author.ID,
 		&book.Author.Name,
 	)

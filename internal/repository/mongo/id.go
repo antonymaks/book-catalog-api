@@ -13,7 +13,7 @@ import (
 // InitializeCounters adopts existing numeric IDs before the server starts accepting writes.
 // $max keeps a reserved ID even when its document has since been deleted.
 func InitializeCounters(ctx context.Context, db *mongo.Database) error {
-	for _, name := range []string{"authors", "books", "users"} {
+	for _, name := range []string{"authors", "books", "users", "publishers"} {
 		highest, err := highestID(ctx, db.Collection(name), "id")
 		if err != nil {
 			return err

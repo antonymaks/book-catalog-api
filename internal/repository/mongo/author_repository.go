@@ -120,6 +120,7 @@ func (r *AuthorRepository) GetByID(
 	for _, book := range books {
 		author.Books = append(author.Books, domain.Book{
 			ID:          book.ID,
+			PublisherID: book.PublisherID,
 			Title:       book.Title,
 			Description: book.Description,
 			Author: domain.Author{
