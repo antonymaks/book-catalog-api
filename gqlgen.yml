@@ -169,12 +169,26 @@ autobind:
 # modelgen, the others will be allowed when binding to fields. Configure them to
 # your liking
 models:
+  Book:
+    fields:
+      publisher:
+        resolver: true
+      reviews:
+        resolver: true
+  Review:
+    fields:
+      book:
+        resolver: true
+      user:
+        resolver: true
   Author:
     fields:
       books:
         resolver: true
   User:
     fields:
+      reviews:
+        resolver: true
       readingList:
         resolver: true
   ID:

@@ -263,7 +263,7 @@ func (r *BookRepository) Delete(
 
 	result, err := r.db.Exec(ctx, query, id)
 	if err != nil {
-		return fmt.Errorf("failed to delete book: %w", err)
+		return reviewParentDeleteError(err)
 	}
 
 	if result.RowsAffected() == 0 {
@@ -271,4 +271,28 @@ func (r *BookRepository) Delete(
 	}
 
 	return nil
+}
+
+func (r *BookRepository) SetPublisher(ctx context.Context, bookID int64, publisherID *int64) error {
+	result, err := r.db.Exec(ctx, "UPDATE books SET publisher_id=$2 WHERE id=$1", bookID, publisherID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return apperror.ErrInvalidReference
+	}
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() > 0 {
+		return nil
+	}
+	if publisherID != nil {
+		var exists bool
+		if err := r.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM publishers WHERE id=$1)", *publisherID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return apperror.ErrInvalidReference
+		}
+	}
+	return apperror.ErrNotFound
 }

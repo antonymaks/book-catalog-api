@@ -340,6 +340,11 @@ func (r *BookRepository) Delete(
 	id int64,
 ) error {
 
+	reviewLinks.Lock()
+	defer reviewLinks.Unlock()
+	if err := checkNoReviews(ctx, r.db, "book_id", id); err != nil {
+		return err
+	}
 	result, err := r.db.
 		Collection("books").
 		DeleteOne(

@@ -7,12 +7,15 @@ import (
 	"book-catalog-api/graph/model"
 	"book-catalog-api/internal/auth"
 	"book-catalog-api/internal/repository"
+	"book-catalog-api/internal/review"
 )
 
 type Resolver struct {
-	BookRepository   repository.BookRepository
-	AuthorRepository repository.AuthorRepository
-	UserRepository   repository.UserRepository
+	ReviewsService      *review.Service
+	PublisherRepository repository.PublisherRepository
+	BookRepository      repository.BookRepository
+	AuthorRepository    repository.AuthorRepository
+	UserRepository      repository.UserRepository
 }
 
 func requireAdmin(ctx context.Context) error {

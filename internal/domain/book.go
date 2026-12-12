@@ -7,7 +7,7 @@ type Author struct {
 
 type Book struct {
 	ID          int64  `json:"id"`
-	PublisherID *int64 `json:"-"`
+	PublisherID *int64 `json:"publisher_id,omitempty"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Author      Author `json:"author"`

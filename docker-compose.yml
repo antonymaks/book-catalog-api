@@ -17,6 +17,7 @@ services:
       - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
       - ./migrations/002_seed.sql:/docker-entrypoint-initdb.d/002_seed.sql:ro
       - ./migrations/003_publishers.sql:/docker-entrypoint-initdb.d/003_publishers.sql:ro
+      - ./migrations/004_reviews.sql:/docker-entrypoint-initdb.d/004_reviews.sql:ro
 
     healthcheck:
       test:
@@ -46,6 +47,7 @@ services:
       - mongo_data:/data/db
       - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/001_init.js:ro
       - ./docker/mongo-publishers.js:/docker-entrypoint-initdb.d/002_publishers.js:ro
+      - ./docker/mongo-reviews.js:/docker-entrypoint-initdb.d/003_reviews.js:ro
 
     healthcheck:
       test:

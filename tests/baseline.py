@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from reviews import check_reviews
+from publishers import check_publishers
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = 'id title description author { id name }'
@@ -150,7 +152,9 @@ def check(compose, driver, source):
     compose('restart', 'app-' + driver)
     base = ready(compose, driver)
     require(int(book(20)['id']) > highest, 'ID reused after restart')
-    print(f'{driver}: catalog, repeat import, 20 readers, 20 authors, 20 books, links and restart OK', flush=True)
+    check_reviews(base, request, graphql, admin, reader, users[1])
+    check_publishers(base, request, graphql, admin, token)
+    print(f'{driver}: catalog, repeat import, 20 readers, 20 authors, 20 books, links, restart, reviews and publishers OK', flush=True)
     return original, admin
 
 

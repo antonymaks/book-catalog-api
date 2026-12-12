@@ -9,10 +9,13 @@ type Author struct {
 }
 
 type Book struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Description *string `json:"description,omitempty"`
-	Author      *Author `json:"author"`
+	PublisherID *string    `json:"publisherId,omitempty"`
+	Publisher   *Publisher `json:"publisher,omitempty"`
+	Reviews     []*Review  `json:"reviews"`
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description,omitempty"`
+	Author      *Author    `json:"author"`
 }
 
 type BookFilter struct {
@@ -35,10 +38,31 @@ type CreateBookInput struct {
 	Description *string `json:"description,omitempty"`
 }
 
+type CreateReviewInput struct {
+	BookID string `json:"bookId"`
+	Rating int32  `json:"rating"`
+	Text   string `json:"text"`
+}
+
 type Mutation struct {
 }
 
+type Publisher struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Query struct {
+}
+
+type Review struct {
+	ID     string `json:"id"`
+	UserID string `json:"userId"`
+	BookID string `json:"bookId"`
+	User   *User  `json:"user"`
+	Book   *Book  `json:"book"`
+	Rating int32  `json:"rating"`
+	Text   string `json:"text"`
 }
 
 type UpdateAuthorInput struct {
@@ -51,9 +75,15 @@ type UpdateBookInput struct {
 	Description *string `json:"description,omitempty"`
 }
 
+type UpdateReviewInput struct {
+	Rating int32  `json:"rating"`
+	Text   string `json:"text"`
+}
+
 type User struct {
-	ID          string  `json:"id"`
-	Username    string  `json:"username"`
-	Role        string  `json:"role"`
-	ReadingList []*Book `json:"readingList"`
+	Reviews     []*Review `json:"reviews"`
+	ID          string    `json:"id"`
+	Username    string    `json:"username"`
+	Role        string    `json:"role"`
+	ReadingList []*Book   `json:"readingList"`
 }

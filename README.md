@@ -58,20 +58,22 @@ docker compose up --build
 
 При первом запуске Docker создаст PostgreSQL и MongoDB, загрузит тестовые данные и запустит два экземпляра приложения.
 
-На новом томе PostgreSQL схема издательств создаётся автоматически. Для тома
-от предыдущей версии один раз примените миграцию перед запуском обновлённого приложения:
+На новом томе PostgreSQL схемы издательств и отзывов создаются автоматически. Для тома
+от предыдущей версии примените только отсутствующие миграции по порядку. Если таблица `publishers` уже существует, начните с `004_reviews.sql`.
 
 ```bash
 docker compose up -d --wait postgres
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U book_user -d book_catalog < migrations/003_publishers.sql
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U book_user -d book_catalog < migrations/004_reviews.sql
 ```
 
-На новом томе MongoDB коллекция `publishers` и индексы создаются автоматически.
-Для существующего тома примените тот же скрипт перед запуском обновлённого приложения:
+На новом томе MongoDB коллекции `publishers`, `reviews` и индексы создаются автоматически.
+Для существующего тома примените оба скрипта перед запуском обновлённого приложения:
 
 ```bash
 docker compose up -d --wait mongodb
 docker compose exec -T mongodb mongosh --quiet --username book_user --password book_password --authenticationDatabase admin --file /dev/stdin < docker/mongo-publishers.js
+docker compose exec -T mongodb mongosh --quiet --username book_user --password book_password --authenticationDatabase admin --file /dev/stdin < docker/mongo-reviews.js
 ```
 
 Отсутствующее поле `publisher_id` означает, что издательство книги пока неизвестно.
@@ -146,3 +148,53 @@ HTTP-портами. Он сверяет каталог с CSV, проверяе
 ```bash
 go test ./cmd/server ./graph/... ./internal/...
 ```
+
+## Отзывы о книгах
+
+В каталоге кнопка «Отзывы» открывает отзывы выбранной книги. Чтение публичное.
+Вошедший пользователь может поставить книге целую оценку от 1 до 5 и оставить
+непустой текст. Один пользователь может оставить один отзыв на книгу,
+изменить оценку и текст своего отзыва или удалить его. Администратор также
+может удалять чужие отзывы. Автор определяется по JWT.
+
+| Операция | REST | GraphQL |
+|---|---|---|
+| Список | `GET /reviews?book_id=1&user_id=2` (оба фильтра необязательны) | `reviews(bookId: ID, userId: ID)` |
+| По ID | `GET /reviews/{id}` | `review(id: ID!)` |
+| Создать | `POST /reviews` с полями `book_id`, `rating`, `text` | `createReview(input: CreateReviewInput!)` |
+| Изменить | `PUT /reviews/{id}` с полями `rating`, `text` | `updateReview(id: ID!, input: UpdateReviewInput!)` |
+| Удалить | `DELETE /reviews/{id}` | `deleteReview(id: ID!)` |
+
+Книга и пользователь с отзывами защищены от удаления. В PostgreSQL это
+обеспечивают внешние ключи, в MongoDB — репозитории единственного процесса
+записи в Compose. Новая таблица и коллекция отзывов изначально пусты.
+Команда `python3 tests/baseline.py` создаёт временный каталог и проверяет
+одинаковые сценарии отзывов в обеих базах через оба API.
+
+Пример запроса GraphQL для проверки связей после записи:
+
+```graphql
+{
+  user(id: "2") {
+    reviews { rating text book { title author { name } publisher { name } } }
+  }
+}
+```
+
+## Администрирование издательств
+
+Список `GET /publishers` и карточка `GET /publishers/{id}` доступны всем. Для
+операций записи нужен JWT пользователя с ролью `admin`.
+
+| Операция | REST | Мутация GraphQL |
+|---|---|---|
+| Создать | `POST /publishers` с полем `name` | `createPublisher(name: String!)` |
+| Переименовать | `PUT /publishers/{id}` с полем `name` | `updatePublisher(id: ID!, name: String!)` |
+| Удалить | `DELETE /publishers/{id}` | `deletePublisher(id: ID!)` |
+| Назначить книге | `PUT /books/{id}/publisher` с полем `publisher_id` | `setBookPublisher(bookId: ID!, publisherId: ID!)` |
+| Снять связь | `DELETE /books/{id}/publisher` | `clearBookPublisher(bookId: ID!)` |
+
+В веб-интерфейсе администратор управляет названиями в разделе «Издательства».
+Для назначения выберите издательство в строке книги и нажмите «Сохранить издательство».
+Выбор «Не указано» снимает связь. Пока хотя бы одна книга ссылается на издательство,
+удаление возвращает HTTP 409 в REST и ошибку `conflict` в GraphQL.

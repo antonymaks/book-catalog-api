@@ -7,6 +7,8 @@ import (
 )
 
 type BookRepository interface {
+	SetPublisher(ctx context.Context, bookID int64, publisherID *int64) error
+
 	GetAll(
 		ctx context.Context,
 		filter domain.BookFilter,
@@ -62,6 +64,7 @@ type AuthorRepository interface {
 }
 
 type UserRepository interface {
+	Delete(ctx context.Context, id int64) error
 	GetAll(
 		ctx context.Context,
 	) ([]domain.User, error)
@@ -97,4 +100,20 @@ type UserRepository interface {
 		ctx context.Context,
 		input domain.CreateUserRequest,
 	) (*domain.User, error)
+}
+
+type PublisherRepository interface {
+	GetAll(ctx context.Context) ([]domain.Publisher, error)
+	GetByID(ctx context.Context, id int64) (*domain.Publisher, error)
+	Create(ctx context.Context, name string) (*domain.Publisher, error)
+	Update(ctx context.Context, id int64, name string) (*domain.Publisher, error)
+	Delete(ctx context.Context, id int64) error
+}
+
+type ReviewRepository interface {
+	List(ctx context.Context, userID, bookID int64) ([]domain.Review, error)
+	GetByID(ctx context.Context, id int64) (*domain.Review, error)
+	Create(ctx context.Context, userID, bookID int64, content domain.ReviewContent) (*domain.Review, error)
+	Update(ctx context.Context, id int64, content domain.ReviewContent) (*domain.Review, error)
+	Delete(ctx context.Context, id int64) error
 }

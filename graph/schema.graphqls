@@ -1,3 +1,8 @@
+type Publisher {
+    id: ID!
+    name: String!
+}
+
 type Author {
     id: ID!
     name: String!
@@ -5,6 +10,9 @@ type Author {
 }
 
 type Book {
+    publisherId: ID
+    publisher: Publisher
+    reviews: [Review!]!
     id: ID!
     title: String!
     description: String
@@ -12,6 +20,7 @@ type Book {
 }
 
 type User {
+    reviews: [Review!]!
     id: ID!
     username: String!
     role: String!
@@ -48,7 +57,33 @@ input UpdateAuthorInput {
     name: String!
 }
 
+type Review {
+    id: ID!
+    userId: ID!
+    bookId: ID!
+    user: User!
+    book: Book!
+    rating: Int!
+    text: String!
+}
+
+input CreateReviewInput {
+    bookId: ID!
+    rating: Int!
+    text: String!
+}
+
+input UpdateReviewInput {
+    rating: Int!
+    text: String!
+}
+
 type Query {
+    reviews(userId: ID, bookId: ID): [Review!]!
+    review(id: ID!): Review
+    publishers: [Publisher!]!
+    publisher(id: ID!): Publisher
+
     books(filter: BookFilter): [Book!]!
     book(id: ID!): Book
 
@@ -62,6 +97,15 @@ type Query {
 }
 
 type Mutation {
+    createPublisher(name: String!): Publisher!
+    updatePublisher(id: ID!, name: String!): Publisher!
+    deletePublisher(id: ID!): Boolean!
+    setBookPublisher(bookId: ID!, publisherId: ID!): Boolean!
+    clearBookPublisher(bookId: ID!): Boolean!
+
+    createReview(input: CreateReviewInput!): Review!
+    updateReview(id: ID!, input: UpdateReviewInput!): Review!
+    deleteReview(id: ID!): Boolean!
     createBook(input: CreateBookInput!): Book!
     updateBook(id: ID!, input: UpdateBookInput!): Book!
     deleteBook(id: ID!): Boolean!

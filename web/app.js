@@ -84,6 +84,16 @@ async function readError(response, fallback) {
     }
 }
 
+async function catalogRest(path, method = "GET", body) {
+    const response = await fetch(baseURL() + path, {
+        method,
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error(await readError(response, "Ошибка запроса к каталогу"));
+    if (response.status !== 204) return response.json();
+}
+
 async function graphql(query, variables = {}, withAuth = false) {
     const headers = { "Content-Type": "application/json" };
 
@@ -202,6 +212,7 @@ async function authenticate(mode) {
 }
 
 async function logout() {
+    clearPublisherAdmin();
     localStorage.removeItem(tokenKey());
     currentUser = null;
     readingListIds.clear();
@@ -212,7 +223,12 @@ async function logout() {
     await loadBooks();
 }
 
+let bookLoadVersion = 0;
 async function loadBooks() {
+    const version = ++bookLoadVersion;
+    const db = currentDB;
+    const api = currentAPI;
+    const user = currentUser;
     booksElement.textContent = "Загрузка...";
 
     try {
@@ -234,6 +250,7 @@ async function loadBooks() {
                         id
                         title
                         description
+                        publisher_id: publisherId
                         author { id name }
                     }
                 }
@@ -245,13 +262,16 @@ async function loadBooks() {
             books = data.books;
         }
 
-        renderBooks(books);
+        const publishers = await listPublishers();
+        if (version !== bookLoadVersion || db !== currentDB || api !== currentAPI || user !== currentUser) return;
+        renderPublisherAdmin(publishers);
+        renderBooks(books, publishers);
     } catch (error) {
-        booksElement.textContent = error.message;
+        if (version === bookLoadVersion) booksElement.textContent = error.message;
     }
 }
 
-function renderBooks(books) {
+function renderBooks(books, publishers) {
     if (!books || books.length === 0) {
         booksElement.textContent = "Книги не найдены.";
         return;
@@ -264,6 +284,7 @@ function renderBooks(books) {
                 <th>ID</th>
                 <th>Название</th>
                 <th>Автор</th>
+                <th>Издательство</th>
                 <th>Описание</th>
                 <th>Действия</th>
             </tr>
@@ -310,8 +331,9 @@ function renderBooks(books) {
             actionsCell.append(editButton, deleteButton);
         }
 
-        row.append(idCell, titleCell, authorCell, descriptionCell, actionsCell);
+        row.append(idCell, titleCell, authorCell, publisherCell(book, publishers), descriptionCell, actionsCell);
         tbody.appendChild(row);
+        attachBookReviews(book, row, actionsCell);
     }
 
     booksElement.innerHTML = "";
@@ -724,6 +746,7 @@ async function reload() {
 
 apiSelect.addEventListener("change", async () => {
     currentAPI = apiSelect.value;
+    clearPublisherAdmin();
     localStorage.setItem("api", currentAPI);
     resetBookForm();
     resetAuthorForm();
@@ -734,6 +757,7 @@ apiSelect.addEventListener("change", async () => {
 
 dbSelect.addEventListener("change", async () => {
     currentDB = dbSelect.value;
+    clearPublisherAdmin();
     localStorage.setItem("db", currentDB);
     currentUser = null;
     readingListIds.clear();

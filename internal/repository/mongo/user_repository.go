@@ -203,6 +203,9 @@ func (r *UserRepository) AddToReadingList(
 	bookID int64,
 ) error {
 
+	reviewLinks.RLock()
+	defer reviewLinks.RUnlock()
+
 	// В PostgreSQL существование пользователя и книги
 	// контролируется внешними ключами.
 	// MongoDB таких связей не проверяет, поэтому делаем это сами.
@@ -372,4 +375,23 @@ func (r *UserRepository) Create(
 		Username: document.Username,
 		Role:     document.Role,
 	}, nil
+}
+
+func (r *UserRepository) Delete(ctx context.Context, id int64) error {
+	reviewLinks.Lock()
+	defer reviewLinks.Unlock()
+	if err := checkNoReviews(ctx, r.db, "user_id", id); err != nil {
+		return err
+	}
+	result, err := r.db.Collection("users").DeleteOne(ctx, bson.M{"id": id})
+	if err != nil {
+		return err
+	}
+	if _, err = r.db.Collection("reading_list").DeleteMany(ctx, bson.M{"user_id": id}); err != nil {
+		return err
+	}
+	if result.DeletedCount == 0 {
+		return apperror.ErrNotFound
+	}
+	return nil
 }

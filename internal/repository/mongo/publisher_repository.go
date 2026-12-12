@@ -21,8 +21,6 @@ func NewPublisherRepository(db *mongo.Database) *PublisherRepository {
 	return &PublisherRepository{db: db}
 }
 
-var errEmptyPublisherName = errors.New("publisher name is required")
-
 // Compose runs one writer application per Mongo database. Share the guard across
 // repository handles so deletion cannot race a checked assignment in that process.
 var publisherLinks sync.RWMutex
@@ -53,7 +51,7 @@ func (r *PublisherRepository) GetByID(ctx context.Context, id int64) (*domain.Pu
 
 func (r *PublisherRepository) Create(ctx context.Context, name string) (*domain.Publisher, error) {
 	if strings.TrimSpace(name) == "" {
-		return nil, errEmptyPublisherName
+		return nil, apperror.ErrEmptyPublisherName
 	}
 	id, err := nextID(ctx, r.db, "publishers")
 	if err != nil {
@@ -68,7 +66,7 @@ func (r *PublisherRepository) Create(ctx context.Context, name string) (*domain.
 
 func (r *PublisherRepository) Update(ctx context.Context, id int64, name string) (*domain.Publisher, error) {
 	if strings.TrimSpace(name) == "" {
-		return nil, errEmptyPublisherName
+		return nil, apperror.ErrEmptyPublisherName
 	}
 	result, err := r.db.Collection("publishers").UpdateOne(ctx, bson.M{"id": id}, bson.M{"$set": bson.M{"name": name}})
 	if err != nil {

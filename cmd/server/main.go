@@ -12,6 +12,7 @@ import (
 	"book-catalog-api/internal/database"
 	"book-catalog-api/internal/repository"
 	"book-catalog-api/internal/rest"
+	"book-catalog-api/internal/review"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/playground"
@@ -39,6 +40,8 @@ func main() {
 	}
 
 	var bookRepository repository.BookRepository
+	var reviewRepository repository.ReviewRepository
+	var publisherRepository repository.PublisherRepository
 	var authorRepository repository.AuthorRepository
 	var userRepository repository.UserRepository
 
@@ -62,6 +65,8 @@ func main() {
 		defer db.Close()
 
 		bookRepository = postgresrepo.NewBookRepository(db)
+		reviewRepository = postgresrepo.NewReviewRepository(db)
+		publisherRepository = postgresrepo.NewPublisherRepository(db)
 		authorRepository = postgresrepo.NewAuthorRepository(db)
 		userRepository = postgresrepo.NewUserRepository(db)
 
@@ -95,6 +100,8 @@ func main() {
 		}
 
 		bookRepository = mongorepo.NewBookRepository(db)
+		reviewRepository = mongorepo.NewReviewRepository(db)
+		publisherRepository = mongorepo.NewPublisherRepository(db)
 		authorRepository = mongorepo.NewAuthorRepository(db)
 		userRepository = mongorepo.NewUserRepository(db)
 
@@ -124,10 +131,13 @@ func main() {
 		userRepository,
 	)
 
+	reviews := review.NewService(reviewRepository)
 	graphqlResolver := &graph.Resolver{
-		BookRepository:   bookRepository,
-		AuthorRepository: authorRepository,
-		UserRepository:   userRepository,
+		PublisherRepository: publisherRepository,
+		ReviewsService:      reviews,
+		BookRepository:      bookRepository,
+		AuthorRepository:    authorRepository,
+		UserRepository:      userRepository,
 	}
 
 	graphqlServer := handler.NewDefaultServer(
@@ -202,6 +212,17 @@ func main() {
 			),
 		),
 	)
+
+	publisherHandler := rest.NewPublisherHandler(publisherRepository)
+	mux.HandleFunc("GET /publishers", publisherHandler.GetAll)
+	mux.HandleFunc("GET /publishers/{id}", publisherHandler.GetByID)
+	mux.Handle("POST /publishers", authService.RequireRole("admin", http.HandlerFunc(publisherHandler.Create)))
+	mux.Handle("PUT /publishers/{id}", authService.RequireRole("admin", http.HandlerFunc(publisherHandler.Update)))
+	mux.Handle("DELETE /publishers/{id}", authService.RequireRole("admin", http.HandlerFunc(publisherHandler.Delete)))
+	mux.Handle("PUT /books/{id}/publisher", authService.RequireRole("admin", http.HandlerFunc(bookHandler.SetPublisher)))
+	mux.Handle("DELETE /books/{id}/publisher", authService.RequireRole("admin", http.HandlerFunc(bookHandler.ClearPublisher)))
+
+	rest.RegisterReviewRoutes(mux, reviews, authService)
 
 	// Authors
 	mux.HandleFunc(

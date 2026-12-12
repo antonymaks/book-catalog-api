@@ -234,6 +234,10 @@ func (h *BookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	err = h.repository.Delete(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, apperror.ErrConflict) {
+			writeError(w, http.StatusConflict, "book has reviews")
+			return
+		}
 		if errors.Is(err, apperror.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "book not found")
 			return

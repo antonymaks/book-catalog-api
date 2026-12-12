@@ -264,3 +264,14 @@ func (r *UserRepository) Create(
 
 	return &user, nil
 }
+
+func (r *UserRepository) Delete(ctx context.Context, id int64) error {
+	result, err := r.db.Exec(ctx, "DELETE FROM users WHERE id=$1", id)
+	if err != nil {
+		return reviewParentDeleteError(err)
+	}
+	if result.RowsAffected() == 0 {
+		return apperror.ErrNotFound
+	}
+	return nil
+}
