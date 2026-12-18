@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"book-catalog-api/internal/database"
+	"book-catalog-api/internal/dataset"
+	"book-catalog-api/internal/repository/postgres"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
@@ -58,7 +60,7 @@ func importCatalog(ctx context.Context) error {
 	defer tx.Rollback(ctx)
 
 	// Keep the initial check and the import atomic with respect to other catalog writers.
-	if _, err := tx.Exec(ctx, "LOCK TABLE authors, books IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+	if _, err := tx.Exec(ctx, "LOCK TABLE authors, books, publishers, users, reviews IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 		return err
 	}
 
@@ -71,13 +73,26 @@ func importCatalog(ctx context.Context) error {
 		if err := verifyCatalog(ctx, tx, books, authorCount); err != nil {
 			return err
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return err
-		}
-		fmt.Println("Каталог уже загружен.")
-		return nil
+	} else if err := insertBooks(ctx, tx, books); err != nil {
+		return err
 	}
+	stores := dataset.Stores{
+		Books:      postgres.NewBookRepository(tx),
+		Publishers: postgres.NewPublisherRepository(tx),
+		Users:      postgres.NewUserRepository(tx),
+		Reviews:    postgres.NewReviewRepository(tx),
+	}
+	if err := stores.Import(ctx, "data/prepared"); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	fmt.Printf("Catalog ready: %d books with study dataset.\n", len(books))
+	return nil
+}
 
+func insertBooks(ctx context.Context, tx pgx.Tx, books []catalogBook) error {
 	ids := make(map[string]int64)
 	for _, book := range books {
 		id, ok := ids[book.author]
@@ -94,10 +109,6 @@ func importCatalog(ctx context.Context) error {
 			return fmt.Errorf("insert book %q: %w", book.title, err)
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	fmt.Printf("Import completed: %d books\n", len(books))
 	return nil
 }
 

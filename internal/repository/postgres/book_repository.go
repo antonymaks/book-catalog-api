@@ -10,14 +10,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type BookRepository struct {
-	db *pgxpool.Pool
+	db dbtx
 }
 
-func NewBookRepository(db *pgxpool.Pool) *BookRepository {
+func NewBookRepository(db dbtx) *BookRepository {
 	return &BookRepository{
 		db: db,
 	}

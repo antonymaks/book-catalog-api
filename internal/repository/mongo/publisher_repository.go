@@ -3,6 +3,7 @@ package mongo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -122,4 +123,27 @@ func (r *BookRepository) SetPublisher(ctx context.Context, bookID int64, publish
 		return apperror.ErrNotFound
 	}
 	return nil
+}
+
+// SeedPublishers reserves a stable document key for each synthetic publisher.
+// Regular publisher names remain non-unique.
+type SeedPublishers struct{ *PublisherRepository }
+
+func (r SeedPublishers) Create(ctx context.Context, name string) (*domain.Publisher, error) {
+	id, err := nextID(ctx, r.db, "publishers")
+	if err != nil {
+		return nil, err
+	}
+	var publisher domain.Publisher
+	err = r.db.Collection("publishers").FindOneAndUpdate(ctx,
+		bson.M{"_id": "dataset:publisher:" + name},
+		bson.M{"$setOnInsert": domain.Publisher{ID: id, Name: name}},
+		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)).Decode(&publisher)
+	if err != nil {
+		return nil, err
+	}
+	if publisher.Name != name {
+		return nil, fmt.Errorf("seed publisher %q has been renamed", name)
+	}
+	return &publisher, nil
 }

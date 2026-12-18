@@ -9,6 +9,9 @@ import (
 	"os"
 	"strings"
 
+	"book-catalog-api/internal/dataset"
+	mongorepo "book-catalog-api/internal/repository/mongo"
+
 	"github.com/joho/godotenv"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -76,11 +79,23 @@ func importMongoCatalog(ctx context.Context) error {
 		if err := verifyMongoCatalog(ctx, authors, books, entries); err != nil {
 			return err
 		}
-		fmt.Println("Каталог уже загружен.")
-		return nil
+	} else if err := insertMongoCatalog(ctx, authors, books, entries); err != nil {
+		return err
 	}
-
-	return insertMongoCatalog(ctx, authors, books, entries)
+	if err := mongorepo.InitializeCounters(ctx, db); err != nil {
+		return err
+	}
+	stores := dataset.Stores{
+		Books:      mongorepo.NewBookRepository(db),
+		Publishers: mongorepo.SeedPublishers{PublisherRepository: mongorepo.NewPublisherRepository(db)},
+		Users:      mongorepo.NewUserRepository(db),
+		Reviews:    mongorepo.NewReviewRepository(db),
+	}
+	if err := stores.Import(ctx, "data/prepared"); err != nil {
+		return err
+	}
+	fmt.Printf("Catalog ready: %d books with study dataset.\n", len(entries))
+	return nil
 }
 
 func readMongoCSV(file io.Reader) ([]bookEntry, error) {

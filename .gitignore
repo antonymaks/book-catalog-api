@@ -18,3 +18,10 @@ data/raw/
 *.backup
 *.bak
 *~
+__pycache__/
+*.pyc
+
+# Local test runs and unpacked evidence
+/reports/work/
+/reports/locust/
+/reports/selenium/

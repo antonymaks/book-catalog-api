@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from reviews import check_reviews
 from publishers import check_publishers
+from study_dataset import check_study_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = 'id title description author { id name }'
@@ -79,7 +80,10 @@ def check(compose, driver, source):
     require(sorted(map(normalized, initial)) == original, 'REST and GraphQL catalogs differ')
     admin = request(base, '/auth/login', {'username': 'admin', 'password': 'admin123'})['token']
     require(request(base, '/auth/me', token=admin)['role'] == 'admin', 'admin login')
-    require(len(request(base, '/users')) == 1, 'unexpected seed users')
+    require(len(request(base, '/users')) == 101, 'expected admin and 100 study readers')
+    seed = check_study_dataset(base, request, graphql, ROOT / 'data/prepared')
+    login = request(base, '/auth/login', {'username': 'study-reader-001', 'password': 'study-reader-demo'})
+    require(request(base, '/auth/me', token=login['token'])['role'] == 'user', 'study reader login')
 
     users = parallel_create(lambda i: request(base, '/auth/register',
                             {'username': f'baseline-reader-{i}', 'password': 'baseline-password'}))
@@ -107,6 +111,8 @@ def check(compose, driver, source):
     compose('start', service)
     exit_code = subprocess.check_output(['docker', 'wait', container], text=True)
     require(exit_code.strip() == '0', 'repeated import failed')
+    require(check_study_dataset(base, request, graphql, ROOT / 'data/prepared') == seed,
+            'repeat changed study IDs or relationships')
     require(sorted(map(normalized, request(base, '/books'))) == original, 'repeat changed catalog')
     require([b['id'] for b in request(base, '/me/reading-list', token=token)] == [1], 'repeat changed list')
 

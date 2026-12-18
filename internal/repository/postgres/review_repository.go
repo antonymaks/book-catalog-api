@@ -8,12 +8,11 @@ import (
 	"book-catalog-api/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type ReviewRepository struct{ db *pgxpool.Pool }
+type ReviewRepository struct{ db dbtx }
 
-func NewReviewRepository(db *pgxpool.Pool) *ReviewRepository { return &ReviewRepository{db} }
+func NewReviewRepository(db dbtx) *ReviewRepository { return &ReviewRepository{db} }
 
 const reviewColumns = "id, user_id, book_id, rating, text"
 

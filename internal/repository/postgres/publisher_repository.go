@@ -9,12 +9,11 @@ import (
 	"book-catalog-api/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type PublisherRepository struct{ db *pgxpool.Pool }
+type PublisherRepository struct{ db dbtx }
 
-func NewPublisherRepository(db *pgxpool.Pool) *PublisherRepository {
+func NewPublisherRepository(db dbtx) *PublisherRepository {
 	return &PublisherRepository{db: db}
 }
 

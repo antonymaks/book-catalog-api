@@ -10,3 +10,7 @@ data/raw
 *.backup
 
 README.md
+
+reports/
+**/__pycache__/
+*.pyc
